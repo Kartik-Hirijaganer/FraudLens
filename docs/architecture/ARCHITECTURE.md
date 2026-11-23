@@ -658,7 +658,9 @@ Non-secret config only (layered `config/*.yaml` → `FRAUDLENS_*` env). Secrets 
 | `run_deadline_seconds` | `int` | `300` | Execution deadline from manual acceptance or automatic screening first claim. |
 | `run_claim_batch` | `int` | `1` | Maximum runs a worker claims per scheduling pass. |
 | `run_retry_backoff_seconds` | `int` | `5` | Base delay before an expired run is eligible for another attempt. |
-| `run_worker_poll_seconds` | `float` | `1.0` | Idle delay between durable worker claim attempts. |
+| `run_worker_poll_seconds` | `float` | `1.0` | Initial idle delay between durable worker claim attempts. |
+| `run_worker_poll_max_seconds` | `float` | `30.0` | Maximum idle delay; periodic scans recover work without a local wake-up. |
+| `run_worker_poll_multiplier` | `float` | `2.0` | Idle polling backoff multiplier, reset after work or a local wake-up. |
 | `run_worker_heartbeat_file` | `str` | `'.local/worker/heartbeat'` | Worker liveness file updated while its scheduler loop is healthy. |
 | `run_event_poll_ms` | `int` | `250` | Worker-mode SSE polling interval for persisted run events. |
 | `run_event_poll_max_ms` | `int` | `2000` | Maximum worker-mode SSE polling backoff interval. |

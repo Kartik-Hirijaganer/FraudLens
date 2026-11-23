@@ -16,6 +16,22 @@ from fraudlens_backend.settings import AppSettings, _config_anchored, find_confi
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"run_worker_poll_seconds": 31},
+        {"run_worker_poll_max_seconds": 0},
+        {"run_worker_poll_multiplier": 1},
+        {"run_worker_poll_seconds": float("inf")},
+        {"run_worker_poll_max_seconds": float("inf")},
+        {"run_worker_poll_multiplier": float("nan")},
+    ],
+)
+def test_worker_idle_backoff_rejects_invalid_bounds(overrides: dict[str, float]) -> None:
+    with pytest.raises(ValidationError):
+        AppSettings(**overrides)
+
+
 def test_loads_default_and_dev_overlay(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FRAUDLENS_ENVIRONMENT", raising=False)
     monkeypatch.delenv("FRAUDLENS_CONFIG_DIR", raising=False)

@@ -62,7 +62,20 @@ class InvestigationRuntimeFields(BaseModel):
     run_worker_poll_seconds: float = Field(
         default=1.0,
         gt=0,
-        description="Idle delay between durable worker claim attempts.",
+        allow_inf_nan=False,
+        description="Initial idle delay between durable worker claim attempts.",
+    )
+    run_worker_poll_max_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Maximum idle delay; periodic scans recover work without a local wake-up.",
+    )
+    run_worker_poll_multiplier: float = Field(
+        default=2.0,
+        gt=1,
+        allow_inf_nan=False,
+        description="Idle polling backoff multiplier, reset after work or a local wake-up.",
     )
     run_worker_heartbeat_file: str = Field(
         default=".local/worker/heartbeat",
@@ -135,4 +148,6 @@ class InvestigationRuntimeFields(BaseModel):
             raise ValueError("run heartbeat interval must be shorter than the lease")
         if self.run_event_poll_max_ms < self.run_event_poll_ms:
             raise ValueError("run event poll maximum must not be below its initial interval")
+        if self.run_worker_poll_max_seconds < self.run_worker_poll_seconds:
+            raise ValueError("run worker poll maximum must not be below its initial interval")
         return self
