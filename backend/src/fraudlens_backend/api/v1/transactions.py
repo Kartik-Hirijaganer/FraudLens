@@ -27,6 +27,8 @@ from settings (413); headers and uploaded features are closed.
 the same body as a truly missing row — no existence leak (plan §6.4).
 - Each successful ingest path (single/batch/CSV) writes a PHI-free `audit_logs` row (ids + counts
 only, never an account/value) for the consistent audit trail (plan §11.7, §16 Phase 12).
+- Accepted CSV rows wake the local inline worker after commit; periodic scans recover work
+without a local notification, and duplicate-only requests do not wake the worker.
 """
 
 from __future__ import annotations
@@ -383,6 +385,9 @@ async def upload_csv(
         },
     )
     await session.commit()
+    wakeup = getattr(request.app.state, "upload_worker_wakeup", None)
+    if accepted_ids and wakeup is not None:
+        wakeup.set()
     return CsvUploadResponse(
         job_id=job_id,
         trusted_synthetic=document.trusted_synthetic,

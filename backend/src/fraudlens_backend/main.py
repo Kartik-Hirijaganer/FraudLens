@@ -22,6 +22,8 @@ Notes:
   the app still boots locally and /readyz reports the database as "skipped".
 - The resolved RAG index dir on app.state.rag_index_dir is what the /readyz ChromaDB
   probe checks for index presence; tests override it to exercise ok/down/skipped.
+- The lifespan owns the inline upload worker's wake-up signal and removes it during shutdown;
+  request handlers signal only committed work, while periodic scans preserve recovery.
 """
 
 from __future__ import annotations
@@ -77,8 +79,12 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         try:
             async with upload_worker_lifespan(
                 _app.state.db_sessionmaker, _app.state.pipeline_components, resolved
-            ):
-                yield
+            ) as wakeup:
+                _app.state.upload_worker_wakeup = wakeup
+                try:
+                    yield
+                finally:
+                    _app.state.upload_worker_wakeup = None
         finally:
             _app.state.pipeline_components.retriever.close()
             if engine is not None:
@@ -102,6 +108,7 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     # /readyz caches its two remote probes (Supabase JWKS, LLM provider) here, so a 30s platform
     # probe cadence costs at most one outbound call per dependency per 5 minutes (api/ops.py).
     app.state.readiness_probe_cache = {}
+    app.state.upload_worker_wakeup = None
     # The investigation pipeline's heavy singletons (warm model cache + retriever + drafter) and
     # the in-process RunManager that POST owns runs through; the manager needs a sessionmaker for
     # its background runs, so it exists only when the DB is configured (plan §16 Phase 8, ADR-016).
