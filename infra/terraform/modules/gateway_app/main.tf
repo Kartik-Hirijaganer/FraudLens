@@ -344,12 +344,15 @@ resource "azurerm_container_app" "this" {
 
       # 30s x 3 consecutive failures: /readyz caches its two remote probes for 5 minutes, so a
       # tighter cadence would only re-serve the same cached result (D9).
+      # Let dependency-backed readiness finish: the platform's 1s default can reject healthy
+      # responses. The measured baseline and follow-up checks live in the Azure deploy runbook.
       readiness_probe {
         transport               = "HTTP"
         port                    = 8000
         path                    = "/readyz"
         interval_seconds        = 30
         failure_count_threshold = 3
+        timeout                 = 5
       }
     }
   }
