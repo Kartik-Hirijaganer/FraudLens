@@ -44,11 +44,10 @@ Authorization headers and unbuffered SSE streams pass through the rewrite unchan
 ```mermaid
 flowchart LR
     USER["browser<br/>fraud-lens-amber.vercel.app"] --> VERCEL["Vercel<br/>SPA + /api/* rewrite"]
-    VERCEL -->|"/api/*, same origin"| ACA["Azure Container Apps<br/>stable ingress FQDN<br/>min 0 / max 1 replica"]
+    VERCEL -->|"/api/*, same origin"| ACA["Azure Container Apps<br/>stable ingress FQDN<br/>min 1 / max 1 replica per revision"]
     ACA --> SUPA[("Supabase Postgres")]
-    ACA --> OR["OpenRouter<br/>capped $0.25/day"]
+    ACA --> OR["OpenRouter<br/>capped $2.25/day"]
     ACA --> BLOB[("Azure Blob<br/>artifacts + SAR PDFs")]
-    CRON["keep-warm cron<br/>weekdays 13:00–21:00 UTC"] -.->|"GET /healthz"| ACA
 ```
 
 The gateway runtime uses managed identity for both operational backends:
@@ -241,14 +240,43 @@ scale-from-zero path a visitor experiences — platform scheduling, image pull, 
 model and ChromaDB load — while `cold_start_budget_seconds` bounds only the last part, after the
 container is running, which is why the startup probe does not trip on a cold visit.
 
-[`keep-warm.yml`](../../.github/workflows/keep-warm.yml) hides that first request across the hours a
-visitor would plausibly click — every 4 minutes, weekdays 13:00–21:00 UTC (09:00–17:00 ET) — with
-one unauthenticated `GET /healthz`. It holds no cloud identity: no `azure/login`, no OIDC, no
-Infisical, no secrets. A warm replica that is not serving bills at the Container Apps *idle* rate,
-roughly an eighth of the active one, which is what makes the window far cheaper than a paid
-`min_replicas = 1` floor. Below the 5 s threshold the cron buys nothing anyone would notice: unset
-`KEEP_WARM_ENABLED` and the compute line leaves the recurring total. Scheduled triggers are
-best-effort, so treat the window edges as soft — a missed ping costs one cold start, not money.
+Production now keeps `min_replicas = 1` around the clock for immediate demo access (ADR-029).
+The optional [`keep-warm.yml`](../../.github/workflows/keep-warm.yml) is retained for an explicitly
+approved return to scale-to-zero; it provides no benefit while the one-replica floor is enabled.
+An always-warm replica qualifies for reduced idle billing only while it meets Azure's CPU,
+network, and request thresholds. The generated cost model's idle scenario is an assumption to
+verify against usage, rather than a forecast that follows from the replica count alone.
+
+### Idle worker and readiness verification
+
+The November 27, 2026 read-only investigation found persistent background activity with no
+external requests on November 26: average CPU 0.0106 cores and inbound traffic 1.68 KB/s. The
+earlier live sample on November 19 counted 69 queue/recovery queries in 25 seconds. The deployed
+image was `8d69924`; its one-second worker poll kept scanning even without pending work.
+The seven-day log window also contained 255 readiness timeout warnings. All 20,160 logged
+readiness responses were HTTP 200, but 254 took over the platform's default one-second timeout;
+the maximum was 3.17 seconds. These are baseline measurements, not measured savings from a fix.
+
+The worker now backs off empty scans using `run_worker_poll_seconds` (initial delay),
+`run_worker_poll_multiplier`, and `run_worker_poll_max_seconds` (recovery bound). Defaults produce
+1, 2, 4, 8, 16, then 30-second waits. Work or a local notification resets the delay. A CSV upload
+signals only after its database transaction commits; duplicate-only uploads and failed commits
+do not signal. The signal is local to the inline API's lifespan. Other processes and restarted
+workers discover the durable queue through periodic scans, preserving tenant-bound leases and
+active-run heartbeats. The readiness probe has an explicit five-second timeout and retains the
+30-second cadence, three-failure threshold, and fail-closed dependency checks.
+
+After an explicitly approved deploy:
+
+1. Check `/healthz` and `/readyz`, then upload synthetic CSV while the worker is idle. Confirm
+   processing starts promptly and completes without an SSE subscriber.
+2. Run the recovery tests before deployment; verify production has one healthy traffic-serving
+   revision and no replica at zero traffic afterwards.
+3. Compare one-minute CPU, inbound bytes, queue-query counts, and readiness timeout warnings
+   with the baseline during a quiet period. A slower poll reduces queue scans; it does not
+   guarantee idle eligibility if another background activity remains above Azure's thresholds.
+4. Compare settled active/idle meters over 24–48 hours and update the cost model using the
+   observed mix. Keep the existing budget and watchdog thresholds until savings are measured.
 
 The SPA receives **no** absolute API base. `frontend/.env.production` pins `VITE_API_BASE_URL`
 empty and `frontend/vercel.json` proxies `/api/*` to `AZURE_API_ORIGIN`, so the browser only ever

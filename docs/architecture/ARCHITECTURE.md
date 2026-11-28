@@ -316,6 +316,14 @@ observes the existing run; only an explicit Investigate/Re-run action creates ma
 [ADR-031](adr/ADR-031-atomic-upload-screening.md) and the
 [screening runbook](../runbooks/transaction-screening.md).
 
+An empty worker queue uses bounded exponential polling backoff (one second initially, capped at
+30 seconds). Inline CSV acceptance signals its process-local worker only after commit, avoiding
+idle database traffic while retaining prompt pickup. Notifications are cleared before each scan
+so a commit during a scan cannot lose its wake-up. The database remains authoritative: periodic
+scans discover work accepted by another process and recover work after restarts. Active-run lease
+heartbeats and fencing are independent of idle backoff. See the
+[cost and readiness verification procedure](../runbooks/azure-deploy.md#idle-worker-and-readiness-verification).
+
 ## Person-based maker–checker case workflow
 
 The server resolves trusted person identity from tenant records on each mutation. The JWT binds
