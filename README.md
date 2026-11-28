@@ -48,6 +48,10 @@ and [bounded semantic regulatory retrieval](docs/architecture/adr/ADR-036-semant
 The backend/frontend cutover requires migration `0016_maker_checker` and trusted person links;
 follow the [release cutover prerequisites](docs/runbooks/maker-checker-uat.md#release-cutover-prerequisites).
 
+Patch **0.7.1** adds idle worker backoff with post-commit upload wake-ups and a five-second
+readiness timeout. API contracts and database schema are unchanged; measured savings require
+an approved deployment and the [cost verification procedure](docs/runbooks/azure-deploy.md#idle-worker-and-readiness-verification).
+
 ### Architecture diagram
 
 ```mermaid

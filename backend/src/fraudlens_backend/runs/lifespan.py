@@ -4,7 +4,7 @@ Key classes:
 - (none)
 
 Key functions:
-- upload_worker_lifespan: start, recover and stop the existing fenced worker.
+- upload_worker_lifespan: start, recover and stop the fenced worker, yielding its local wake-up.
 
 Notes:
 - External-worker mode keeps ownership in its separate worker process.
@@ -33,18 +33,20 @@ async def upload_worker_lifespan(
     sessionmaker: async_sessionmaker[AsyncSession] | None,
     components: PipelineComponents,
     settings: AppSettings,
-) -> AsyncIterator[None]:
+) -> AsyncIterator[asyncio.Event | None]:
     """Own a recoverable upload-only scheduler while the inline API is alive."""
     if sessionmaker is None or settings.run_execution_mode != "inline":
-        yield
+        yield None
         return
     stop = asyncio.Event()
+    wakeup = asyncio.Event()
     worker = DurableRunWorker(
         sessionmaker=sessionmaker,
         components=components,
         settings=settings,
         worker_id=f"inline-{uuid.uuid4()}",
         uploads_only=True,
+        wakeup=wakeup,
     )
 
     async def supervise() -> None:
@@ -57,7 +59,7 @@ async def upload_worker_lifespan(
 
     task = asyncio.create_task(supervise())
     try:
-        yield
+        yield wakeup
     finally:
         stop.set()
         task.cancel()

@@ -7,7 +7,8 @@ Key functions:
 - (none)
 
 Notes:
-- API processes never share memory with this worker; persisted events are the observation channel.
+- Inline APIs can wake their local worker after commit; other processes use bounded idle scans.
+- Persisted events remain the observation channel and the database remains the queue authority.
 - A cancelled or crashed execution retains/expedites its lease for bounded recovery by another pass.
 """
 
@@ -15,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -56,6 +56,7 @@ class DurableRunWorker:
         clock: Callable[[], datetime] | None = None,
         heartbeat_file: Path | None = None,
         uploads_only: bool = False,
+        wakeup: asyncio.Event | None = None,
     ) -> None:
         """Bind durable storage, shared pipeline components, worker identity, and time source."""
         self._uploads_only = uploads_only
@@ -67,6 +68,7 @@ class DurableRunWorker:
         self._worker_id = worker_id
         self._clock = clock or (lambda: datetime.now(UTC))
         self._heartbeat_file = heartbeat_file or Path(settings.run_worker_heartbeat_file)
+        self._wakeup = wakeup if wakeup is not None else asyncio.Event()
 
     async def run_once(self) -> bool:
         """Recover stale work, claim at most one run, and execute it; return whether one ran."""
@@ -104,18 +106,37 @@ class DurableRunWorker:
         return True
 
     async def run_forever(self, stop: asyncio.Event) -> None:
-        """Run bounded claim batches until a shutdown signal requests graceful exit."""
+        """Drain work promptly and back off empty scans, interruptible by commit or shutdown."""
+        delay = self._settings.run_worker_poll_seconds
         while not stop.is_set():
+            # Clear BEFORE scanning: an upload committed during the scan must interrupt the
+            # following wait. An earlier notification is safe to clear because its row is durable.
+            self._wakeup.clear()
             processed = False
             for _index in range(self._settings.run_claim_batch):
                 if stop.is_set() or not await self.run_once():
                     break
                 processed = True
-            if not processed:
-                with suppress(TimeoutError):
-                    await asyncio.wait_for(
-                        stop.wait(), timeout=self._settings.run_worker_poll_seconds
-                    )
+            if processed or await self._wait_for_work(stop, delay):
+                delay = self._settings.run_worker_poll_seconds
+            else:
+                delay = min(
+                    delay * self._settings.run_worker_poll_multiplier,
+                    self._settings.run_worker_poll_max_seconds,
+                )
+
+    async def _wait_for_work(self, stop: asyncio.Event, delay: float) -> bool:
+        """Wait for a local commit, shutdown, or the next durable recovery scan."""
+        tasks = (asyncio.create_task(stop.wait()), asyncio.create_task(self._wakeup.wait()))
+        try:
+            completed, _pending = await asyncio.wait(
+                tasks, timeout=delay, return_when=asyncio.FIRST_COMPLETED
+            )
+            return bool(completed)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _execute_with_heartbeat(self, claim: LeaseClaim) -> None:
         """Cancel execution if its independent lease heartbeat loses ownership."""

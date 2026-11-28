@@ -101,6 +101,7 @@ def test_readiness_probe_matches_the_cached_remote_probes() -> None:
     probe = _source("modules/gateway_app/main.tf").split("readiness_probe {")[1].split("}")[0]
     assert _assignment(probe, "interval_seconds") == "30"
     assert _assignment(probe, "failure_count_threshold") == "3"
+    assert _assignment(probe, "timeout") == "5"
 
 
 def test_log_ingestion_is_capped() -> None:

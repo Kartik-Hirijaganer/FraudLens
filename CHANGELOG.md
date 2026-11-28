@@ -2,6 +2,27 @@
 
 All notable changes to FraudLens. Format follows Conventional Commits + SemVer.
 
+## [0.7.1] - 2026-11-27
+
+### Fixes
+
+- Back off empty worker queue scans from one second up to 30 seconds, resetting after work or a
+  local wake-up. Notify the inline worker only after an accepted CSV upload commits; periodic
+  scans preserve recovery after restarts or acceptance by another process, with existing tenant
+  scoping, leases, and active-run heartbeats unchanged.
+- Allow readiness probes five seconds to finish instead of the platform's one-second default,
+  retaining the 30-second interval, three-failure threshold, and fail-closed dependency checks.
+- Document the measured cost and probe-timeout baseline plus the post-deployment verification
+  procedure. Production savings remain unmeasured until the patch is deployed.
+
+### Security
+
+- Upgrade OAuthLib to 4.0.1 for device-code validation
+  ([CVE-2026-49272](https://github.com/oauthlib/oauthlib/security/advisories/GHSA-3jp2-3mrg-2vxc)).
+- Upgrade OpenTelemetry API/SDK to 1.45.2 and compatible semantic conventions for trace-context
+  parsing denial of service
+  ([CVE-2026-126360](https://github.com/open-telemetry/opentelemetry-python/security/advisories/GHSA-mf5v-w3w3-f6cg)).
+
 ## [0.7.0] - 2026-10-28
 
 Release 0.7.0 introduces person-based maker–checker decisions over frozen case submissions,

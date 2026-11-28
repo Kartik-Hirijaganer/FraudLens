@@ -316,6 +316,14 @@ observes the existing run; only an explicit Investigate/Re-run action creates ma
 [ADR-031](adr/ADR-031-atomic-upload-screening.md) and the
 [screening runbook](../runbooks/transaction-screening.md).
 
+An empty worker queue uses bounded exponential polling backoff (one second initially, capped at
+30 seconds). Inline CSV acceptance signals its process-local worker only after commit, avoiding
+idle database traffic while retaining prompt pickup. Notifications are cleared before each scan
+so a commit during a scan cannot lose its wake-up. The database remains authoritative: periodic
+scans discover work accepted by another process and recover work after restarts. Active-run lease
+heartbeats and fencing are independent of idle backoff. See the
+[cost and readiness verification procedure](../runbooks/azure-deploy.md#idle-worker-and-readiness-verification).
+
 ## Person-based maker–checker case workflow
 
 The server resolves trusted person identity from tenant records on each mutation. The JWT binds
@@ -658,7 +666,9 @@ Non-secret config only (layered `config/*.yaml` → `FRAUDLENS_*` env). Secrets 
 | `run_deadline_seconds` | `int` | `300` | Execution deadline from manual acceptance or automatic screening first claim. |
 | `run_claim_batch` | `int` | `1` | Maximum runs a worker claims per scheduling pass. |
 | `run_retry_backoff_seconds` | `int` | `5` | Base delay before an expired run is eligible for another attempt. |
-| `run_worker_poll_seconds` | `float` | `1.0` | Idle delay between durable worker claim attempts. |
+| `run_worker_poll_seconds` | `float` | `1.0` | Initial idle delay between durable worker claim attempts. |
+| `run_worker_poll_max_seconds` | `float` | `30.0` | Maximum idle delay; periodic scans recover work without a local wake-up. |
+| `run_worker_poll_multiplier` | `float` | `2.0` | Idle polling backoff multiplier, reset after work or a local wake-up. |
 | `run_worker_heartbeat_file` | `str` | `'.local/worker/heartbeat'` | Worker liveness file updated while its scheduler loop is healthy. |
 | `run_event_poll_ms` | `int` | `250` | Worker-mode SSE polling interval for persisted run events. |
 | `run_event_poll_max_ms` | `int` | `2000` | Maximum worker-mode SSE polling backoff interval. |

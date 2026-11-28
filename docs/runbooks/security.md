@@ -146,3 +146,14 @@ accessed in-process by the retriever. No fixed version is published for these ad
 upgrade is not yet available. **Re-evaluate every exception** when a fixed ChromaDB ships or if
 the architecture ever introduces a ChromaDB server, remote client, ChromaDB authentication, or
 runtime collection mutation. Every other non-ignored advisory continues to fail the gate.
+
+### 5.2 Patched transitive authentication and tracing dependencies
+
+The lockfile carries OAuthLib 4.0.1 for
+[CVE-2026-49272](https://github.com/oauthlib/oauthlib/security/advisories/GHSA-3jp2-3mrg-2vxc)
+and OpenTelemetry API/SDK 1.45.2 with compatible semantic conventions for
+[CVE-2026-126360](https://github.com/open-telemetry/opentelemetry-python/security/advisories/GHSA-mf5v-w3w3-f6cg).
+The fixes restore device-code validation and bound trace-context parsing respectively. No new
+audit suppression is added. Run `make backend-install` before `make deps-audit` locally so the
+installed workspace and transitive packages match the lockfile; inspecting a stale environment
+can report packages that the committed deployment no longer resolves.
